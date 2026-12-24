@@ -4,6 +4,7 @@ namespace Codeception\Module;
 
 use Codeception\Module;
 use Codeception\TestInterface;
+use DateTimeImmutable;
 use Exception;
 use GuzzleHttp\Client;
 
@@ -96,7 +97,7 @@ class Mailpit extends Module
         } catch (Exception $e) {
             $this->fail('Exception: ' . $e->getMessage());
         }
-        $this->sortEmails($this->fetchedEmails);
+        $this->fetchedEmails = $this->sortEmails($this->fetchedEmails);
 
         // by default, work on all emails
         $this->setCurrentInbox($this->fetchedEmails);
@@ -524,19 +525,23 @@ class Mailpit extends Module
     /**
      * Sort Emails.
      *
-     * Sorts the inbox based on the timestamp
+     * Sorts the inbox based on the timestamp, newest first
      *
      * @param array $inbox Inbox to sort
+     *
+     * @return array Sorted inbox
      */
-    protected function sortEmails($inbox): void
+    protected function sortEmails(array $inbox): array
     {
         usort($inbox, [$this, 'sortEmailsByCreationDatePredicate']);
+
+        return $inbox;
     }
 
     /**
-     * Get Email To.
+     * Sort Emails By Creation Date Predicate.
      *
-     * Returns the string containing the persons included in the To field
+     * Compares the creation time of two emails including fractions of a second
      *
      * @param mixed $emailA Email
      * @param mixed $emailB Email
@@ -545,9 +550,6 @@ class Mailpit extends Module
      */
     protected static function sortEmailsByCreationDatePredicate($emailA, $emailB): int
     {
-        $sortKeyA = strtotime($emailA->Created);
-        $sortKeyB = strtotime($emailB->Created);
-
-        return ($sortKeyA > $sortKeyB) ? -1 : 1;
+        return new DateTimeImmutable($emailB->Created) <=> new DateTimeImmutable($emailA->Created);
     }
 }

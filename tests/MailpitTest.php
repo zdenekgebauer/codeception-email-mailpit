@@ -212,6 +212,63 @@ JSON;
     }
 
     /**
+     * @dataProvider dataFetchEmailsSortsNewestFirst
+     *
+     * @param array<string, string> $createdById
+     * @param array<string> $expectedIds
+     */
+    public function testFetchEmailsSortsNewestFirst(array $createdById, array $expectedIds): void
+    {
+        $messages = [];
+        foreach ($createdById as $id => $created) {
+            $messages[] = ['ID' => $id, 'Created' => $created];
+        }
+
+        $response = $this->createMock(ResponseInterface::class);
+        $response->method('getBody')
+            ->willReturn((new StreamFactory())->createStream(json_encode(['messages' => $messages])));
+        $client = $this->createMock(Client::class);
+        $client->method('request')->willReturn($response);
+
+        $this->mailpit->setClient($client);
+        $this->mailpit->fetchEmails();
+
+        self::assertSame($expectedIds, array_column($this->mailpit->getCurrentInbox(), 'ID'));
+        self::assertSame($expectedIds, array_column($this->mailpit->getUnreadInbox(), 'ID'));
+    }
+
+    public static function dataFetchEmailsSortsNewestFirst(): iterable
+    {
+        yield 'Different days' => [
+            [
+                'middle' => '2023-09-16T19:18:33.164Z',
+                'oldest' => '2023-09-15T19:18:33.164Z',
+                'newest' => '2023-09-17T19:18:33.164Z',
+            ],
+            ['newest', 'middle', 'oldest'],
+        ];
+
+        yield 'Same second' => [
+            [
+                'oldest' => '2023-09-16T19:18:33.164Z',
+                'newest' => '2023-09-16T19:18:33.49Z',
+                'middle' => '2023-09-16T19:18:33.481Z',
+            ],
+            ['newest', 'middle', 'oldest'],
+        ];
+
+        yield 'Same time keeps the order of the server' => [
+            [
+                'first' => '2023-09-16T19:18:33.164Z',
+                'second' => '2023-09-16T19:18:33.164Z',
+                'newest' => '2023-09-16T19:18:34Z',
+                'third' => '2023-09-16T19:18:33.164Z',
+            ],
+            ['newest', 'first', 'second', 'third'],
+        ];
+    }
+
+    /**
      * @dataProvider dataAccessInboxFor
      */
     public function testAccessInboxFor(string $address, array $expectedInbox): void
