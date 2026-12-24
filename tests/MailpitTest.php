@@ -400,6 +400,35 @@ JSON;
         $this->mailpit->openNextAttachmentInOpenedEmail();
     }
 
+    public function testOpenedAttachmentContent(): void
+    {
+        $this->mailpit->setClient($this->buildClient());
+        $this->mailpit->fetchEmails();
+        $this->mailpit->openNextUnreadEmail();
+        $this->mailpit->openNextAttachmentInOpenedEmail();
+
+        self::assertSame("\x00content\r\n", $this->mailpit->grabContentFromOpenedAttachment());
+        $this->mailpit->seeInContentOfOpenedAttachment('content');
+
+        $this->expectException(AssertionFailedError::class);
+
+        $this->mailpit->seeInContentOfOpenedAttachment('missing');
+    }
+
+    public function testOpenedAttachmentContentFailsWhenUnavailable(): void
+    {
+        $client = $this->createMock(Client::class);
+        $client->method('request')->willThrowException(new \Exception('Test exception'));
+        $this->mailpit->setClient($client);
+        $this->mailpit->setOpenedEmail(json_decode(self::$singleMessageJson, false));
+        $this->mailpit->openNextAttachmentInOpenedEmail();
+
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessage('Exception: Test exception');
+
+        $this->mailpit->grabContentFromOpenedAttachment();
+    }
+
     public function testGrabHeaderFromOpenedEmail()
     {
         $client = $this->buildClient();
@@ -494,6 +523,11 @@ JSON;
             ->method('getBody')
             ->willReturn((new StreamFactory())->createStream(self::$singleHeaderJson));
 
+        $attachmentResponse = $this->createMock(ResponseInterface::class);
+        $attachmentResponse
+            ->method('getBody')
+            ->willReturn((new StreamFactory())->createStream("\x00content\r\n"));
+
         /** @var MockObject&ClientInterface $client */
         $client = $this->getMockBuilder(Client::class)
             ->disableOriginalConstructor()
@@ -501,7 +535,7 @@ JSON;
         $client
             ->method('request')
             ->willReturnCallback(
-                function (string $method, string $url) use ($allMessagesResponse, $singleMessageResponse, $singleHeaderResponse): ResponseInterface {
+                function (string $method, string $url) use ($allMessagesResponse, $singleMessageResponse, $singleHeaderResponse, $attachmentResponse): ResponseInterface {
                     switch ($url) {
                         case '/api/v1/messages':
                             return $allMessagesResponse;
@@ -509,6 +543,8 @@ JSON;
                             return $singleMessageResponse;
                         case '/api/v1/message/fc5666d2-b7f2-4c53-a213-75029127887a/headers':
                             return $singleHeaderResponse;
+                        case '/api/v1/message/fc5666d2-b7f2-4c53-a213-75029127887a/part/2':
+                            return $attachmentResponse;
                     }
                 }
             );

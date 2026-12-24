@@ -99,6 +99,10 @@ $I->seeInFilenameOfOpenedAttachment();
 $I->grabFilenameFromOpenedAttachment();
 $I->grabContentTypeFromOpenedAttachment();
 $I->grabSizeFromOpenedAttachment();
+
+// Validate decoded content of the attachment (Mailpit converts text to UTF-8)
+$I->seeInContentOfOpenedAttachment('expected text');
+$I->grabContentFromOpenedAttachment();
 ```
 
 ## Migrate from MailHog Codeception Module

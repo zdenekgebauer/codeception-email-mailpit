@@ -673,6 +673,22 @@ trait TestsEmails
     }
 
     /**
+     * Assert content of currently opened attachment in opened email contains $expected.
+     */
+    public function seeInContentOfOpenedAttachment(string $expected): void
+    {
+        $this->assertStringContainsString($expected, $this->grabContentFromOpenedAttachment());
+    }
+
+    /**
+     * Return decoded content of currently opened attachment in opened email, text is converted to UTF-8 by Mailpit.
+     */
+    public function grabContentFromOpenedAttachment(): string
+    {
+        return $this->getAttachmentContent($this->getOpenedEmail(), $this->getOpenedAttachment());
+    }
+
+    /**
      * Return filename of given JSON-decoded attachment.
      */
     public function grabFilenameFromAttachment(mixed $attachment): string
