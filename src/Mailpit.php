@@ -523,7 +523,14 @@ class Mailpit extends Module
             $this->fail('No attachments in opened email');
         }
 
-        return array_shift($this->openedEmail->Attachments);
+        $attachments = $this->openedEmail->Attachments;
+        $openedPosition = array_search($this->openedAttachment ?? null, $attachments, true);
+        $nextPosition = $openedPosition === false ? 0 : $openedPosition + 1;
+        if (!isset($attachments[$nextPosition])) {
+            $this->fail('No more attachments in opened email');
+        }
+
+        return $attachments[$nextPosition];
     }
 
     /**
