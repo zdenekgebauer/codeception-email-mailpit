@@ -23,5 +23,7 @@ $config->getFinder()
     ->in(__DIR__ . '/tests');
 
 $config->setCacheFile(__DIR__ . '/.php-cs-fixer.cache');
+// Lando runs PHP 8.6, which php-cs-fixer does not support yet; the code uses no 8.6 syntax.
+$config->setUnsupportedPhpVersionAllowed(true);
 
 return $config;

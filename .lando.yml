@@ -1,0 +1,40 @@
+name: codeception-email-mailpit
+excludes:
+    - vendor
+proxy:
+    mailpit:
+        - mailpit.codeception-email-mailpit.lndo.site
+services:
+    appserver:
+        type: php:8.6
+        via: cli
+        scanner: false
+        composer_version: 2-latest
+        xdebug: true
+        overrides:
+            environment:
+                XDEBUG_MODE: 'off'
+    mailpit:
+        type: mailpit:1.31
+        scanner: false
+        mailFrom:
+            - appserver
+events:
+    post-start:
+        - appserver: php /app/build/check-wsl.php
+tooling:
+    install:
+        description: install third party packages
+        cmd:
+            - appserver: composer install
+    php:
+        service: appserver
+        dir: /app
+    composer:
+        service: appserver
+        dir: /app
+    tests:
+        service: appserver
+        description: all tests (PHPUnit)
+        dir: /app
+        cmd: /app/vendor/bin/phpunit

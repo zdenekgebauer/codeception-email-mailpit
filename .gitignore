@@ -1,6 +1,13 @@
 vendor/
 .php-cs-fixer.php
 .php-cs-fixer.cache
+.phpunit.cache/
 .phpunit.result.cache
+/build/*.php
+!/build/check-wsl.php
+/build/*.ps1
+/build/*.sh
+/openspec/
 composer.lock
 phpunit.xml
+.idea/
