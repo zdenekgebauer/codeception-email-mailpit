@@ -52,6 +52,19 @@ openNextAttachmentInOpenedEmail()
 ```
 Pops the next attachment and assigns it as the attachment to conduct tests on
 
+```php
+seeInOpenedEmailBody($expected)
+```
+Checks the whole body, i.e. plain text and HTML. `seeInOpenedEmailTextBody()` and `seeInOpenedEmailHtmlBody()` check only one of them
+```php
+grabRealTextBodyFromEmail()
+```
+Returns the plain text the email was sent with, or `null` if it has none. Same as `grabBodyFromEmail('text/plain')`
+
+If an email has HTML but no plain text, Mailpit generates the text from HTML. `grabTextBodyFromEmail()` and
+`...EmailTextBody()` work with the generated text too, so they do not reveal a missing plain text version.
+`grabRealTextBodyFromEmail()`, `grabBodyFromEmail()` and `...EmailBody()` ignore it.
+
 ## Example Test
 Here is a simple scenario where we test the content of an email.  For a detailed list of all available test methods, please refer to the [Codeception Email Testing Framework][CodeceptionEmailTestingFramework].
 ```php
@@ -125,5 +138,5 @@ Change module name in Codeception configuration file(s) from `MailHog` to `Mailp
 
 ### Refactor your Cests:
 
-* Search for all `$I->...EmailBody(...)` occurrences and refactor to `$I->...EmailTextBody(...)` and/or `$I->...EmailHtmlBody(...)`
+* `$I->...EmailBody(...)` and `$I->grabBodyFromEmail()` work with the decoded plain text and HTML of the email, not with its MIME source. Checks for attachments, part headers or encoded content in the body have to be rewritten, e.g. to `$I->seeInFilenameOfOpenedAttachment(...)`
 * The name in `$I->canSeeInOpenedEmailSender` is now encapsulated in double quotes. So if you used `$I->canSeeInOpenedEmailSender('My Name <me@example.org>')` before replace it with `$I->canSeeInOpenedEmailSender('"My Name" <me@example.org>');`
