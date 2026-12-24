@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-24)
 
 First release of the fork. Changes are listed against `koehnlein/codeception-email-mailpit` 0.3.4.
 
