@@ -618,6 +618,19 @@ class Mailpit extends Module
     }
 
     /**
+     * Load decoded content of the attachment
+     */
+    protected function getAttachmentContent(\stdClass $email, \stdClass $attachment): string
+    {
+        try {
+            $response = $this->mailpit->request('GET', "/api/v1/message/{$email->ID}/part/{$attachment->PartID}");
+            return (string)$response->getBody();
+        } catch (Exception $e) {
+            $this->fail('Exception: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Sort Emails.
      *
      * Sorts the inbox based on the timestamp, newest first
