@@ -559,6 +559,136 @@ JSON;
         self::assertSame('', $this->mailpit->getEmailPriority($email));
     }
 
+    public function testEmailBodyContainsTextAndHtml(): void
+    {
+        $this->openEmail('Plain Text', '<p>HTML Text</p>', "Content-Type: text/plain\r\n\r\nPlain Text");
+
+        self::assertSame("Plain Text\r\n<p>HTML Text</p>", $this->mailpit->grabBodyFromEmail());
+        $this->mailpit->seeInOpenedEmailBody('Plain Text');
+        $this->mailpit->seeInOpenedEmailBody('<p>HTML Text</p>');
+        $this->mailpit->dontSeeInOpenedEmailBody('missing');
+        $this->mailpit->seeInEmailBody($this->mailpit->getPropOpenedEmail(), 'Plain Text');
+        $this->mailpit->dontSeeInEmailBody($this->mailpit->getPropOpenedEmail(), 'missing');
+    }
+
+    public function testEmailBodyIgnoresGeneratedText(): void
+    {
+        $this->openEmail('Generated', '<p>Generated</p>', "Content-Type: text/html\r\n\r\n<p>Generated</p>");
+
+        self::assertSame('<p>Generated</p>', $this->mailpit->grabBodyFromEmail());
+        self::assertSame('<p>Generated</p>', $this->mailpit->grabBodyFromEmail('text/html'));
+        self::assertNull($this->mailpit->grabBodyFromEmail('text/plain'));
+        self::assertNull($this->mailpit->grabRealTextBodyFromEmail());
+        self::assertSame('Generated', $this->mailpit->grabTextBodyFromEmail());
+    }
+
+    public function testEmailBodyWithoutHtml(): void
+    {
+        $this->openEmail('Plain Text', '', null);
+
+        self::assertSame('Plain Text', $this->mailpit->grabBodyFromEmail());
+        self::assertSame('Plain Text', $this->mailpit->grabBodyFromEmail('text/plain'));
+        self::assertNull($this->mailpit->grabBodyFromEmail('text/html'));
+        self::assertNull($this->mailpit->grabBodyFromEmail('image/png'));
+    }
+
+    /**
+     * @dataProvider dataGrabRealTextBody
+     */
+    public function testGrabRealTextBody(string $source, ?string $expected): void
+    {
+        $this->openEmail('Text', '<p>Text</p>', $source);
+        self::assertSame($expected, $this->mailpit->grabRealTextBodyFromEmail());
+
+        $this->openEmail('Text', '<p>Text</p>', str_replace("\r\n", "\n", $source));
+        self::assertSame($expected, $this->mailpit->grabRealTextBodyFromEmail());
+    }
+
+    public static function dataGrabRealTextBody(): iterable
+    {
+        $alternative = static fn (string $boundary, string $text): string =>
+            "Content-Type: multipart/alternative; boundary=\"$boundary\"\r\n\r\n"
+            . "--$boundary\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n$text\r\n"
+            . "--$boundary\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Text</p>\r\n--$boundary--\r\n";
+        $attachment = "Content-Type: text/plain; name=a.txt\r\nContent-Disposition: attachment; filename=a.txt\r\n\r\nfile\r\n";
+
+        yield 'Alternative' => [$alternative('B', 'Text'), 'Text'];
+
+        yield 'Alternative with empty text' => [$alternative('B', ''), null];
+
+        yield 'HTML only' => ["Subject: x\r\nContent-Type: text/html\r\n\r\n<p>Text</p>", null];
+
+        yield 'HTML with untyped part' => [
+            "Content-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\n\r\nuntyped\r\n--B\r\n"
+            . "Content-Type: text/html\r\n\r\n<p>Text</p>\r\n--B--\r\n",
+            null,
+        ];
+
+        yield 'HTML with text attachment' => [
+            "Content-Type: multipart/mixed; boundary=B\r\n\r\npreamble\r\n--B\r\nContent-Type: text/html\r\n\r\n"
+            . "<p>Text</p>\r\n--B\r\n" . $attachment . "--B--\r\nepilogue\r\n",
+            null,
+        ];
+
+        yield 'Nested alternative with folded header and similar boundary' => [
+            "Subject: x\r\ncontent-type: multipart/mixed;\r\n\tboundary=\"B\"\r\n\r\n--B\r\n"
+            . $alternative('B-1', 'Text')
+            . "\r\n--B\r\n" . $attachment . "--B--\r\n",
+            'Text',
+        ];
+    }
+
+    public function testGrabRealTextBodyFailsWhenSourceIsUnavailable(): void
+    {
+        $client = $this->createMock(Client::class);
+        $client->method('request')->willThrowException(new \Exception('Test exception'));
+        $this->mailpit->setClient($client);
+        $this->mailpit->setOpenedEmail((object)['ID' => 'id', 'Text' => 'Text', 'HTML' => '<p>Text</p>']);
+
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessage('Exception: Test exception');
+
+        $this->mailpit->grabRealTextBodyFromEmail();
+    }
+
+    public function testGrabHeadersFromEmail(): void
+    {
+        $this->mailpit->setClient($this->buildClient());
+        $this->mailpit->fetchEmails();
+        $this->mailpit->openNextUnreadEmail();
+
+        self::assertSame(['X-Priority' => ['high']], $this->mailpit->grabHeadersFromEmail());
+    }
+
+    public function testSeeEmailPriority(): void
+    {
+        $this->mailpit->setClient($this->buildClient());
+        $this->mailpit->fetchEmails();
+        $this->mailpit->openNextUnreadEmail();
+
+        $this->mailpit->seeInOpenedEmailPriority('high');
+        $this->mailpit->dontSeeInOpenedEmailPriority('low');
+        $this->mailpit->seeInEmailPriority($this->mailpit->getPropOpenedEmail(), 'high');
+        $this->mailpit->dontSeeInEmailPriority($this->mailpit->getPropOpenedEmail(), 'low');
+    }
+
+    /**
+     * @param null|string $source raw source, null if it must not be requested
+     */
+    private function openEmail(string $text, string $html, ?string $source): void
+    {
+        $response = $this->createMock(ResponseInterface::class);
+        $response->method('getBody')->willReturn((new StreamFactory())->createStream((string)$source));
+        $client = $this->createMock(Client::class);
+        $client->expects($source === null ? self::never() : self::once())
+            ->method('request')
+            ->with('GET', '/api/v1/message/id/raw')
+            ->willReturn($response);
+
+        $this->mailpit->setClient($client);
+        $this->mailpit->setOpenedEmail((object)['ID' => 'id', 'Text' => $text, 'HTML' => $html]);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
