@@ -51,12 +51,12 @@ class Mailpit extends Module
     /**
      * Contains the currently open email on which test operations are conducted.
      */
-    protected mixed $openedEmail;
+    protected mixed $openedEmail = null;
 
     /**
      * Contains the currently open attachment on the currently opened email.
      */
-    protected mixed $openedAttachment;
+    protected mixed $openedAttachment = null;
 
     public function _initialize(): void
     {
@@ -77,6 +77,9 @@ class Mailpit extends Module
      */
     public function _after(TestInterface $test): void
     {
+        $this->openedEmail = null;
+        $this->openedAttachment = null;
+
         if (isset($this->config['deleteEmailsAfterScenario']) && $this->config['deleteEmailsAfterScenario']) {
             $this->deleteAllEmails();
         }
@@ -205,6 +208,7 @@ class Mailpit extends Module
     public function openNextUnreadEmail(): void
     {
         $this->openedEmail = $this->getMostRecentUnreadEmail();
+        $this->openedAttachment = null;
     }
 
     /**
