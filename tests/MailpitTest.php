@@ -4,6 +4,7 @@ namespace Codeception\Module\Tests;
 
 use Codeception\Lib\ModuleContainer;
 use Codeception\Module\Mailpit;
+use Codeception\TestInterface;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use Http\Factory\Guzzle\StreamFactory;
@@ -366,6 +367,51 @@ JSON;
         $this->mailpit->openNextUnreadEmail();
 
         self::assertEquals(json_decode(self::$singleMessageJson, false), $this->mailpit->getPropOpenedEmail());
+    }
+
+    public function testAssertionOpensNextUnreadEmail(): void
+    {
+        $this->mailpit->setClient($this->buildClient());
+        $this->mailpit->fetchEmails();
+
+        $this->mailpit->seeInOpenedEmailSubject('An email');
+
+        self::assertSame([], $this->mailpit->getUnreadInbox());
+    }
+
+    public function testAssertionOpensNextAttachment(): void
+    {
+        $this->mailpit->setClient($this->buildClient());
+        $this->mailpit->fetchEmails();
+        $this->mailpit->openNextUnreadEmail();
+
+        $this->mailpit->seeInFilenameOfOpenedAttachment('dummy.png');
+    }
+
+    public function testOpenNextUnreadEmailClosesAttachment(): void
+    {
+        $this->mailpit->setClient($this->buildClient());
+        $this->mailpit->fetchEmails();
+        $this->mailpit->openNextUnreadEmail();
+        $this->mailpit->openNextAttachmentInOpenedEmail();
+
+        $this->mailpit->setUnreadInbox($this->mailpit->getCurrentInbox());
+        $this->mailpit->openNextUnreadEmail();
+
+        self::assertNull($this->mailpit->getPropOpenedAttachment());
+    }
+
+    public function testAfterClosesEmailAndAttachment(): void
+    {
+        $this->mailpit->setClient($this->buildClient());
+        $this->mailpit->fetchEmails();
+        $this->mailpit->openNextUnreadEmail();
+        $this->mailpit->openNextAttachmentInOpenedEmail();
+
+        $this->mailpit->_after($this->createMock(TestInterface::class));
+
+        self::assertNull($this->mailpit->getPropOpenedEmail());
+        self::assertNull($this->mailpit->getPropOpenedAttachment());
     }
 
     public function testOpenNextUnreadEmailNegative(): void
