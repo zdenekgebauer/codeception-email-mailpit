@@ -9,6 +9,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use Http\Factory\Guzzle\StreamFactory;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -213,11 +214,10 @@ JSON;
     }
 
     /**
-     * @dataProvider dataFetchEmailsSortsNewestFirst
-     *
      * @param array<string, string> $createdById
      * @param array<string> $expectedIds
      */
+    #[DataProvider('dataFetchEmailsSortsNewestFirst')]
     public function testFetchEmailsSortsNewestFirst(array $createdById, array $expectedIds): void
     {
         $messages = [];
@@ -269,9 +269,7 @@ JSON;
         ];
     }
 
-    /**
-     * @dataProvider dataAccessInboxFor
-     */
+    #[DataProvider('dataAccessInboxFor')]
     public function testAccessInboxFor(string $address, array $expectedInbox): void
     {
         $this->mailpit->setClient($this->buildClient());
@@ -282,7 +280,7 @@ JSON;
         self::assertEquals($expectedInbox, $this->mailpit->getUnreadInbox());
     }
 
-    public function dataAccessInboxFor(): iterable
+    public static function dataAccessInboxFor(): iterable
     {
         $address1 = 'other-address@mail.ru';
         $decodedEmail = json_decode(self::$allMessagesJson, false)->messages;
@@ -314,9 +312,7 @@ JSON;
         yield 'Mismatch sender' => ['from@test.com', []];
     }
 
-    /**
-     * @dataProvider dataAccessInboxForTo
-     */
+    #[DataProvider('dataAccessInboxForTo')]
     public function testAccessInboxForTo(string $address, array $expectedInbox): void
     {
         $this->mailpit->setClient($this->buildClient());
@@ -327,7 +323,7 @@ JSON;
         self::assertEquals($expectedInbox, $this->mailpit->getUnreadInbox());
     }
 
-    public function dataAccessInboxForTo(): iterable
+    public static function dataAccessInboxForTo(): iterable
     {
         $address1 = 'other-address@mail.ru';
         $decodedEmail = json_decode(self::$allMessagesJson, false)->messages;
@@ -339,9 +335,7 @@ JSON;
         yield 'Match "To"' => [$address2, $decodedEmail];
     }
 
-    /**
-     * @dataProvider dataAccessInboxForCc
-     */
+    #[DataProvider('dataAccessInboxForCc')]
     public function testAccessInboxForCc(string $address, array $expectedInbox): void
     {
         $this->mailpit->setClient($this->buildClient());
@@ -352,7 +346,7 @@ JSON;
         self::assertEquals($expectedInbox, $this->mailpit->getUnreadInbox());
     }
 
-    public function dataAccessInboxForCc(): iterable
+    public static function dataAccessInboxForCc(): iterable
     {
         $address1 = 'other-address@mail.ru';
         $decodedEmail = json_decode(self::$allMessagesJson, false)->messages;
@@ -364,9 +358,7 @@ JSON;
         yield 'Match "Cc"' => [$address2, $decodedEmail];
     }
 
-    /**
-     * @dataProvider dataAccessInboxForBcc
-     */
+    #[DataProvider('dataAccessInboxForBcc')]
     public function testAccessInboxForBcc(string $address, array $expectedInbox): void
     {
         $this->mailpit->setClient($this->buildClient());
@@ -377,7 +369,7 @@ JSON;
         self::assertEquals($expectedInbox, $this->mailpit->getUnreadInbox());
     }
 
-    public function dataAccessInboxForBcc(): iterable
+    public static function dataAccessInboxForBcc(): iterable
     {
         $address1 = 'other-address@mail.ru';
         $decodedEmail = json_decode(self::$allMessagesJson, false)->messages;
@@ -633,9 +625,7 @@ JSON;
         self::assertNull($this->mailpit->grabBodyFromEmail('image/png'));
     }
 
-    /**
-     * @dataProvider dataGrabRealTextBody
-     */
+    #[DataProvider('dataGrabRealTextBody')]
     public function testGrabRealTextBody(string $source, ?string $expected): void
     {
         $this->openEmail('Text', '<p>Text</p>', $source);
