@@ -390,6 +390,26 @@ JSON;
         self::assertEquals(json_decode(self::$singleAttachmentJson, false), $this->mailpit->getPropOpenedAttachment());
     }
 
+    public function testOpenAttachmentsKeepsNumberOfAttachments(): void
+    {
+        $this->mailpit->setOpenedEmail((object)[
+            'Attachments' => [(object)['FileName' => 'first.png'], (object)['FileName' => 'second.png']],
+        ]);
+
+        $this->mailpit->openNextAttachmentInOpenedEmail();
+        $this->mailpit->seeInFilenameOfOpenedAttachment('first.png');
+        $this->mailpit->haveNumberOfAttachmentsInOpenedEmail(2);
+
+        $this->mailpit->openNextAttachmentInOpenedEmail();
+        $this->mailpit->seeInFilenameOfOpenedAttachment('second.png');
+        $this->mailpit->haveNumberOfAttachmentsInOpenedEmail(2);
+
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessage('No more attachments in opened email');
+
+        $this->mailpit->openNextAttachmentInOpenedEmail();
+    }
+
     public function testOpenNextAttachmentInOpenedEmailNegative(): void
     {
         $this->mailpit->setOpenedEmail(json_decode(self::$singleMessageWithoutAttachmentsJson, false));
