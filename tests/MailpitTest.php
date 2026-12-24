@@ -242,6 +242,18 @@ JSON;
         $address4 = 'blind-carbon@copy.ru';
 
         yield 'Match "Bcc" only' => [$address4, $decodedEmail];
+
+        yield 'Match part of address' => ['to@', $decodedEmail];
+
+        yield 'Match part of name' => ['John', $decodedEmail];
+
+        yield 'Match name and address' => ['John Doe <to@test.com>', $decodedEmail];
+
+        yield 'Match quoted name and address' => ['"John Doe" <to@test.com>', $decodedEmail];
+
+        yield 'Mismatch letter case' => ['TO@test.com', []];
+
+        yield 'Mismatch sender' => ['from@test.com', []];
     }
 
     /**
