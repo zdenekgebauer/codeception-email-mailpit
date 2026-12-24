@@ -5,8 +5,13 @@ namespace Codeception\Module;
 use Codeception\Module;
 use Codeception\TestInterface;
 use DateTimeImmutable;
-use Exception;
-use GuzzleHttp\Client;
+use GuzzleHttp\Client as GuzzleClient;
+use Http\Discovery\Exception as DiscoveryException;
+use Http\Discovery\Psr17FactoryDiscovery;
+use Http\Discovery\Psr18ClientDiscovery;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestFactoryInterface;
+use Throwable;
 
 class Mailpit extends Module
 {
@@ -31,7 +36,7 @@ class Mailpit extends Module
     /**
      * HTTP Client to interact with Mailpit.
      */
-    protected Client $mailpit;
+    protected ClientInterface $mailpit;
 
     /**
      * Raw email header data converted to JSON.
@@ -58,18 +63,31 @@ class Mailpit extends Module
      */
     protected mixed $openedAttachment = null;
 
+    private string $baseUrl;
+
+    // the Guzzle-specific config keys apply only to a client built by createGuzzleClient()
+    private bool $guzzleClientBuiltByModule = false;
+
+    private RequestFactoryInterface $requestFactory;
+
     public function _initialize(): void
     {
-        $url = trim($this->config['url'], '/') . ':' . $this->config['port'];
+        $this->baseUrl = trim($this->config['url'], '/') . ':' . $this->config['port'];
 
-        $config = ['base_uri' => $url, 'timeout' => $this->config['timeout'] ?? 1];
-        if (isset($this->config['guzzleRequestOptions']) && is_array($this->config['guzzleRequestOptions'])) {
-            foreach ($this->config['guzzleRequestOptions'] as $option => $value) {
-                $config[$option] = $value;
-            }
+        try {
+            $this->requestFactory = Psr17FactoryDiscovery::findRequestFactory();
+            $this->mailpit = $this->createHttpClient();
+        } catch (DiscoveryException $e) {
+            $this->fail($e->getMessage());
         }
 
-        $this->mailpit = new Client($config);
+        $this->debugSection('Mailpit', 'HTTP client: ' . get_class($this->mailpit));
+        if (!$this->guzzleClientBuiltByModule && $this->hasGuzzleSpecificConfig()) {
+            $this->debugSection(
+                'Mailpit',
+                'timeout and guzzleRequestOptions have no effect, the HTTP client was not built by the module from Guzzle'
+            );
+        }
     }
 
     /**
@@ -94,13 +112,9 @@ class Mailpit extends Module
     {
         $this->fetchedEmails = [];
 
-        try {
-            // Mailpit returns only 50 emails by default
-            $response = $this->mailpit->request('GET', '/api/v1/messages?limit=1000000');
-            $this->fetchedEmails = json_decode($response->getBody(), false)->messages;
-        } catch (Exception $e) {
-            $this->fail('Exception: ' . $e->getMessage());
-        }
+        // Mailpit returns only 50 emails by default
+        $response = $this->sendApiRequest('GET', '/api/v1/messages?limit=1000000');
+        $this->fetchedEmails = json_decode($response, false)->messages;
         $this->fetchedEmails = $this->sortEmails($this->fetchedEmails);
 
         // by default, work on all emails
@@ -194,11 +208,7 @@ class Mailpit extends Module
      */
     public function deleteAllEmails(): void
     {
-        try {
-            $this->mailpit->request('DELETE', '/api/v1/messages');
-        } catch (Exception $e) {
-            $this->fail('Exception: ' . $e->getMessage());
-        }
+        $this->sendApiRequest('DELETE', '/api/v1/messages');
     }
 
     /**
@@ -238,12 +248,7 @@ class Mailpit extends Module
     protected function getHeaders(\stdClass $email): \stdClass
     {
         if (!isset($email->headers)) {
-            try {
-                $response = $this->mailpit->request('GET', "/api/v1/message/{$email->ID}/headers");
-                $email->headers = json_decode($response->getBody(), false);
-            } catch (Exception $e) {
-                $this->fail('Exception: ' . $e->getMessage());
-            }
+            $email->headers = json_decode($this->sendApiRequest('GET', "/api/v1/message/{$email->ID}/headers"), false);
         }
 
         return $email->headers;
@@ -337,12 +342,25 @@ class Mailpit extends Module
      */
     protected function getFullEmail($id)
     {
-        try {
-            $response = $this->mailpit->request('GET', "/api/v1/message/{$id}");
-            return json_decode($response->getBody(), false);
-        } catch (Exception $e) {
-            $this->fail('Exception: ' . $e->getMessage());
+        return json_decode($this->sendApiRequest('GET', "/api/v1/message/{$id}"), false);
+    }
+
+    /**
+     * Create HTTP Client.
+     *
+     * Returns the client used for every request to Mailpit, a Guzzle client built from
+     * the module config when Guzzle is installed, otherwise a discovered PSR-18 client.
+     * Override it to supply a client of your own.
+     *
+     * @return ClientInterface HTTP client
+     */
+    protected function createHttpClient(): ClientInterface
+    {
+        if (class_exists(GuzzleClient::class)) {
+            return $this->createGuzzleClient();
         }
+
+        return Psr18ClientDiscovery::find();
     }
 
     /**
@@ -422,12 +440,7 @@ class Mailpit extends Module
 
         // Mailpit fills Text from HTML when the text part is missing or empty, only the source tells them apart
         if (!isset($email->hasTextPart)) {
-            try {
-                $response = $this->mailpit->request('GET', "/api/v1/message/{$email->ID}/raw");
-                $email->hasTextPart = $this->hasTextPart((string)$response->getBody());
-            } catch (Exception $e) {
-                $this->fail('Exception: ' . $e->getMessage());
-            }
+            $email->hasTextPart = $this->hasTextPart($this->sendApiRequest('GET', "/api/v1/message/{$email->ID}/raw"));
         }
 
         return $email->hasTextPart ? $text : null;
@@ -622,12 +635,7 @@ class Mailpit extends Module
      */
     protected function getAttachmentContent(\stdClass $email, \stdClass $attachment): string
     {
-        try {
-            $response = $this->mailpit->request('GET', "/api/v1/message/{$email->ID}/part/{$attachment->PartID}");
-            return (string)$response->getBody();
-        } catch (Exception $e) {
-            $this->fail('Exception: ' . $e->getMessage());
-        }
+        return $this->sendApiRequest('GET', "/api/v1/message/{$email->ID}/part/{$attachment->PartID}");
     }
 
     /**
@@ -659,5 +667,61 @@ class Mailpit extends Module
     protected static function sortEmailsByCreationDatePredicate($emailA, $emailB): int
     {
         return new DateTimeImmutable($emailB->Created) <=> new DateTimeImmutable($emailA->Created);
+    }
+
+    /**
+     * @return GuzzleClient Client configured by timeout and guzzleRequestOptions
+     */
+    private function createGuzzleClient(): GuzzleClient
+    {
+        // Guzzle 8 validates the option type, so a string from the suite config must be cast
+        $config = ['timeout' => (float)($this->config['timeout'] ?? 1)];
+        if (isset($this->config['guzzleRequestOptions']) && is_array($this->config['guzzleRequestOptions'])) {
+            foreach ($this->config['guzzleRequestOptions'] as $option => $value) {
+                $config[$option] = $value;
+            }
+        }
+        $this->guzzleClientBuiltByModule = true;
+
+        return new GuzzleClient($config);
+    }
+
+    /**
+     * @return bool True when timeout or guzzleRequestOptions is configured
+     */
+    private function hasGuzzleSpecificConfig(): bool
+    {
+        return isset($this->config['timeout']) || isset($this->config['guzzleRequestOptions']);
+    }
+
+    /**
+     * Sends a request to the Mailpit API, any transport error or error status fails the test.
+     *
+     * @param string $method HTTP method
+     * @param string $path API path starting with a slash
+     *
+     * @return string Response body
+     */
+    private function sendApiRequest(string $method, string $path): string
+    {
+        try {
+            $request = $this->requestFactory->createRequest($method, $this->baseUrl . $path);
+            $response = $this->mailpit->sendRequest($request);
+        } catch (Throwable $e) {
+            $this->fail('Exception: ' . $e->getMessage());
+        }
+
+        // unlike Guzzle's request(), PSR-18 sendRequest() does not throw on an error status
+        if ($response->getStatusCode() >= 400) {
+            $this->fail(sprintf(
+                'Exception: %s %s resulted in a %d %s response',
+                $method,
+                $request->getUri(),
+                $response->getStatusCode(),
+                $response->getReasonPhrase()
+            ));
+        }
+
+        return (string)$response->getBody();
     }
 }

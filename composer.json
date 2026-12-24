@@ -1,5 +1,5 @@
 {
-    "name": "koehnlein/codeception-email-mailpit",
+    "name": "zdenekgebauer/codeception-email-mailpit",
     "description": "Provides test helpers for Codeception when testing email functionality with Mailpit",
     "license": "MIT",
     "authors": [
@@ -21,15 +21,21 @@
         }
     ],
     "require": {
-        "php": "~8.3.0 || ~8.4.0 || ~8.5.0 || ~8.6.0",
+        "php": "^8.3",
         "ext-json": "*",
-        "codeception/codeception": "^5.0",
-        "guzzlehttp/guzzle": "^6.1 || ^7.0"
+        "codeception/codeception": "^5.3",
+        "php-http/discovery": "^1.19",
+        "psr/http-client": "^1.0",
+        "psr/http-client-implementation": "*",
+        "psr/http-factory": "^1.0"
+    },
+    "conflict": {
+        "koehnlein/codeception-email-mailpit": "*"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.0",
-        "http-interop/http-factory-guzzle": "^1.2",
-        "phpunit/phpunit": "^9.5"
+        "guzzlehttp/guzzle": "^7.0 | ^8.0",
+        "phpunit/phpunit": "^12 | ^13"
     },
     "suggest": {
         "ext-iconv": "Will be used as a mime decoder (iconv_mime_decode)",
@@ -46,6 +52,9 @@
         }
     },
     "config": {
+        "allow-plugins": {
+            "php-http/discovery": false
+        },
         "sort-packages": true
     }
 }
