@@ -42,7 +42,7 @@ Fetches all email headers from Mialpit, sorts them by timestamp and assigns them
 ```php
 accessInboxFor($address)
 ```
-Filters emails to only keep those that are received by the provided address
+Filters emails to only keep those that are received by the provided address. A part of the address or name is enough, letter case matters
 ```php
 openNextUnreadEmail()
 ```

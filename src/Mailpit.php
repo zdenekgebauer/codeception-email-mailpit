@@ -257,7 +257,10 @@ class Mailpit extends Module
     protected function findInNamesAndAddresses(array $haystack, string $needle): ?\stdClass
     {
         foreach ($haystack as $row) {
-            if ($row->Address === $needle || $row->Name === $needle) {
+            if (
+                str_contains(sprintf('%s <%s>', $row->Name, $row->Address), $needle)
+                || str_contains($this->namesAndAddressesToString([$row]), $needle)
+            ) {
                 return $row;
             }
         }
