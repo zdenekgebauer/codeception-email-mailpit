@@ -10,7 +10,10 @@ jobs:
   build-test:
     runs-on: ubuntu-latest
 
+    name: "PHP ${{ matrix.php-version }} / Guzzle ${{ matrix.guzzle }} / ${{ matrix.dependencies }}"
+
     strategy:
+      fail-fast: false
       matrix:
         php-version:
           - "8.3"
@@ -20,10 +23,15 @@ jobs:
         dependencies:
           - "highest"
           - "lowest"
+        # "none" replaces Guzzle with another PSR-18 client, so the discovery branch gets tested too
+        guzzle:
+          - "7"
+          - "8"
+          - "none"
 
     steps:
       - name: "Checkout"
-        uses: "actions/checkout@v2"
+        uses: "actions/checkout@v7"
         with:
           fetch-depth: 2
 
@@ -35,6 +43,16 @@ jobs:
           ini-values: memory_limit=-1
           tools: composer:v2
 
+      - name: "Pin Guzzle major version"
+        if: ${{ matrix.guzzle != 'none' }}
+        run: "composer require --dev --no-update --no-interaction guzzlehttp/guzzle:\"^${{ matrix.guzzle }}.0\""
+
+      - name: "Replace Guzzle with another PSR-18 client"
+        if: ${{ matrix.guzzle == 'none' }}
+        run: |
+          composer remove --dev --no-update --no-interaction guzzlehttp/guzzle
+          composer require --dev --no-update --no-interaction "symfony/http-client:^6.4 || ^7.0 || ^8.0" "nyholm/psr7:^1.8"
+
       - name: "Install dependencies (highest)"
         if: ${{ matrix.dependencies == 'highest' }}
         run: "composer update --prefer-dist --no-interaction --no-progress"
@@ -42,6 +60,9 @@ jobs:
       - name: "Install dependencies (lowest)"
         if: ${{ matrix.dependencies == 'lowest' }}
         run: "composer update --prefer-lowest --prefer-dist --no-interaction --no-progress"
+
+      - name: "Show resolved HTTP stack"
+        run: "composer show | grep -E '^(guzzlehttp|nyholm|php-http|psr/http|symfony/http-client )'"
 
       - name: "Run PHPUnit"
         run: "vendor/bin/phpunit"

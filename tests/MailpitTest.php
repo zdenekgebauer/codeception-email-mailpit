@@ -2,17 +2,23 @@
 
 namespace Codeception\Module\Tests;
 
+use Codeception\Exception\ModuleConfigException;
 use Codeception\Lib\ModuleContainer;
 use Codeception\Module\Mailpit;
 use Codeception\TestInterface;
-use GuzzleHttp\Client;
-use GuzzleHttp\ClientInterface;
-use Http\Factory\Guzzle\StreamFactory;
+use Error;
+use GuzzleHttp\Client as GuzzleClient;
+use Http\Discovery\ClassDiscovery;
+use Http\Discovery\Psr17FactoryDiscovery;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\Constraint\Callback;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientExceptionInterface;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use ReflectionProperty;
 
 class MailpitTest extends TestCase
 {
@@ -181,8 +187,7 @@ JSON;
 JSON;
 
 
-    /** @var MockObject&Mailpit */
-    private $mailpit;
+    private Mailpit $mailpit;
 
     public function testFetchEmailsPositive(): void
     {
@@ -196,13 +201,10 @@ JSON;
 
     public function testFetchEmailsNegative(): void
     {
-        /** @var MockObject&ClientInterface $client */
-        $client = $this->getMockBuilder(Client::class)
-            ->disableOriginalConstructor()
-            ->getMock();
+        $client = $this->createMock(ClientInterface::class);
         $client->expects(self::atLeastOnce())
-            ->method('request')
-            ->with('GET', '/api/v1/messages?limit=1000000')
+            ->method('sendRequest')
+            ->with(self::isRequest('GET', '/api/v1/messages?limit=1000000'))
             ->willThrowException(new \Exception('Test exception'));
 
         $this->mailpit->setClient($client);
@@ -225,11 +227,8 @@ JSON;
             $messages[] = ['ID' => $id, 'Created' => $created];
         }
 
-        $response = $this->createMock(ResponseInterface::class);
-        $response->method('getBody')
-            ->willReturn((new StreamFactory())->createStream(json_encode(['messages' => $messages])));
-        $client = $this->createMock(Client::class);
-        $client->method('request')->willReturn($response);
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(self::response(json_encode(['messages' => $messages])));
 
         $this->mailpit->setClient($client);
         $this->mailpit->fetchEmails();
@@ -383,18 +382,11 @@ JSON;
 
     public function testDeleteAllEmailsPositive(): void
     {
-        /** @var MockObject&ResponseInterface $response */
-        $response = $this->getMockBuilder(ResponseInterface::class)
-            ->disableOriginalConstructor()
-            ->getMock();
-        /** @var MockObject&ClientInterface $client */
-        $client = $this->getMockBuilder(Client::class)
-            ->disableOriginalConstructor()
-            ->getMock();
+        $client = $this->createMock(ClientInterface::class);
         $client->expects(self::atLeastOnce())
-            ->method('request')
-            ->with('DELETE', '/api/v1/messages')
-            ->willReturn($response);
+            ->method('sendRequest')
+            ->with(self::isRequest('DELETE', '/api/v1/messages'))
+            ->willReturn(self::response(''));
 
         $this->mailpit->setClient($client);
         $this->mailpit->deleteAllEmails();
@@ -402,13 +394,10 @@ JSON;
 
     public function testDeleteAllEmailsNegative(): void
     {
-        /** @var MockObject&ClientInterface $client */
-        $client = $this->getMockBuilder(Client::class)
-            ->disableOriginalConstructor()
-            ->getMock();
+        $client = $this->createMock(ClientInterface::class);
         $client->expects(self::atLeastOnce())
-            ->method('request')
-            ->with('DELETE', '/api/v1/messages')
+            ->method('sendRequest')
+            ->with(self::isRequest('DELETE', '/api/v1/messages'))
             ->willThrowException(new \Exception('Test exception'));
 
         $this->mailpit->setClient($client);
@@ -469,7 +458,7 @@ JSON;
         $this->mailpit->openNextUnreadEmail();
         $this->mailpit->openNextAttachmentInOpenedEmail();
 
-        $this->mailpit->_after($this->createMock(TestInterface::class));
+        $this->mailpit->_after($this->createStub(TestInterface::class));
 
         self::assertNull($this->mailpit->getPropOpenedEmail());
         self::assertNull($this->mailpit->getPropOpenedAttachment());
@@ -544,8 +533,8 @@ JSON;
 
     public function testOpenedAttachmentContentFailsWhenUnavailable(): void
     {
-        $client = $this->createMock(Client::class);
-        $client->method('request')->willThrowException(new \Exception('Test exception'));
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willThrowException(new \Exception('Test exception'));
         $this->mailpit->setClient($client);
         $this->mailpit->setOpenedEmail(json_decode(self::$singleMessageJson, false));
         $this->mailpit->openNextAttachmentInOpenedEmail();
@@ -671,8 +660,8 @@ JSON;
 
     public function testGrabRealTextBodyFailsWhenSourceIsUnavailable(): void
     {
-        $client = $this->createMock(Client::class);
-        $client->method('request')->willThrowException(new \Exception('Test exception'));
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willThrowException(new \Exception('Test exception'));
         $this->mailpit->setClient($client);
         $this->mailpit->setOpenedEmail((object)['ID' => 'id', 'Text' => 'Text', 'HTML' => '<p>Text</p>']);
 
@@ -708,26 +697,165 @@ JSON;
      */
     private function openEmail(string $text, string $html, ?string $source): void
     {
-        $response = $this->createMock(ResponseInterface::class);
-        $response->method('getBody')->willReturn((new StreamFactory())->createStream((string)$source));
-        $client = $this->createMock(Client::class);
+        $client = $this->createMock(ClientInterface::class);
         $client->expects($source === null ? self::never() : self::once())
-            ->method('request')
-            ->with('GET', '/api/v1/message/id/raw')
-            ->willReturn($response);
+            ->method('sendRequest')
+            ->with(self::isRequest('GET', '/api/v1/message/id/raw'))
+            ->willReturn(self::response((string)$source));
 
         $this->mailpit->setClient($client);
         $this->mailpit->setOpenedEmail((object)['ID' => 'id', 'Text' => $text, 'HTML' => $html]);
     }
 
+    public function testClientExceptionNotExtendingExceptionFailsTest(): void
+    {
+        $error = new class ('Connection refused') extends Error implements ClientExceptionInterface {
+        };
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willThrowException($error);
+
+        $this->mailpit->setClient($client);
+
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessage('Exception: Connection refused');
+
+        $this->mailpit->fetchEmails();
+    }
+
+    public function testErrorStatusFailsTest(): void
+    {
+        $this->mailpit->setUnreadInbox([(object)['ID' => '1']]);
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(self::response('', 404));
+
+        $this->mailpit->setClient($client);
+
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessage('Exception: GET http://test:8888/api/v1/message/1 resulted in a 404 Not Found response');
+
+        $this->mailpit->openNextUnreadEmail();
+    }
+
+    public function testUrlWithTrailingSlash(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects(self::once())
+            ->method('sendRequest')
+            ->with(self::isRequest('GET', '/api/v1/messages?limit=1000000'))
+            ->willReturn(self::response(self::$allMessagesJson));
+
+        $mailpit = $this->createModule(['url' => self::URL . '/', 'port' => self::PORT], $client);
+        $mailpit->fetchEmails();
+    }
+
+    /**
+     * @param array $params Module config
+     */
+    #[DataProvider('dataMissingRequiredConfig')]
+    public function testMissingRequiredConfigFailsBeforeAnyRequest(array $params): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects(self::never())->method('sendRequest');
+
+        $this->expectException(ModuleConfigException::class);
+
+        $this->createModule($params, $client);
+    }
+
+    public static function dataMissingRequiredConfig(): iterable
+    {
+        yield 'missing url' => [['port' => self::PORT]];
+
+        yield 'missing port' => [['url' => self::URL]];
+    }
+
+    public function testModuleBuildsGuzzleClientFromConfig(): void
+    {
+        if (!class_exists(GuzzleClient::class)) {
+            self::markTestSkipped('Guzzle is not installed');
+        }
+
+        $mailpit = $this->createModule([
+            'url' => self::URL,
+            'port' => self::PORT,
+            'timeout' => '5',
+            'guzzleRequestOptions' => ['headers' => ['X-Test' => 'yes']],
+        ], null);
+
+        $client = $mailpit->getClient();
+        self::assertInstanceOf(GuzzleClient::class, $client);
+        $config = (new ReflectionProperty(GuzzleClient::class, 'config'))->getValue($client);
+        self::assertSame(5.0, $config['timeout']);
+        self::assertSame('yes', $config['headers']['X-Test']);
+        self::assertSame(['HTTP client: ' . GuzzleClient::class], $mailpit->debugMessages);
+    }
+
+    public function testModuleDiscoversClientWithoutGuzzle(): void
+    {
+        if (class_exists(GuzzleClient::class)) {
+            self::markTestSkipped('Guzzle is installed, so the module builds a Guzzle client instead');
+        }
+
+        $mailpit = $this->createModule(['url' => self::URL, 'port' => self::PORT, 'timeout' => 5], null);
+
+        $client = $mailpit->getClient();
+        self::assertSame([
+            'HTTP client: ' . get_class($client),
+            'timeout and guzzleRequestOptions have no effect, the HTTP client was not built by the module from Guzzle',
+        ], $mailpit->debugMessages);
+    }
+
+    public function testSuppliedClientIgnoresGuzzleSpecificConfig(): void
+    {
+        $client = $this->buildClient();
+
+        $mailpit = $this->createModule([
+            'url' => self::URL,
+            'port' => self::PORT,
+            'timeout' => 5,
+            'guzzleRequestOptions' => ['headers' => ['X-Test' => 'yes']],
+        ], $client);
+        $mailpit->fetchEmails();
+
+        self::assertCount(1, $mailpit->getCurrentInbox());
+        self::assertSame([
+            'HTTP client: ' . get_class($client),
+            'timeout and guzzleRequestOptions have no effect, the HTTP client was not built by the module from Guzzle',
+        ], $mailpit->debugMessages);
+    }
+
+    public function testSuppliedClientIsUsedInsteadOfGuzzleOrDiscovery(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects(self::once())
+            ->method('sendRequest')
+            ->willReturn(self::response(self::$allMessagesJson));
+
+        $mailpit = $this->createModule(['url' => self::URL, 'port' => self::PORT], $client);
+        $mailpit->fetchEmails();
+
+        self::assertSame($client, $mailpit->getClient());
+        self::assertSame(['HTTP client: ' . get_class($client)], $mailpit->debugMessages);
+    }
+
+    public function testMissingRequestFactoryFailsTest(): void
+    {
+        $strategies = ClassDiscovery::getStrategies();
+        ClassDiscovery::setStrategies([]);
+
+        try {
+            $this->expectException(AssertionFailedError::class);
+            $this->expectExceptionMessage('No PSR-17 request factory found');
+
+            $this->createModule(['url' => self::URL, 'port' => self::PORT], $this->createStub(ClientInterface::class));
+        } finally {
+            ClassDiscovery::setStrategies($strategies);
+        }
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
-
-        /** @var MockObject&ModuleContainer $mockContainer */
-        $mockContainer = $this->getMockBuilder(ModuleContainer::class)
-            ->disableOriginalConstructor()
-            ->getMock();
         $params = [
             'url' => self::URL,
             'port' => self::PORT,
@@ -736,7 +864,27 @@ JSON;
             ],
         ];
 
-        $this->mailpit = new class ($mockContainer, $params) extends Mailpit {
+        $this->mailpit = $this->createModule($params, $this->createStub(ClientInterface::class));
+    }
+
+    /**
+     * @param array $params Module config
+     * @param ClientInterface|null $client Client supplied through createHttpClient(), null keeps the default choice
+     *
+     * @return Mailpit Initialized module
+     */
+    private function createModule(array $params, ?ClientInterface $client): Mailpit
+    {
+        $mailpit = new class ($this->createStub(ModuleContainer::class), $params) extends Mailpit {
+            public ?ClientInterface $suppliedClient = null;
+
+            public array $debugMessages = [];
+
+            public function getClient(): ClientInterface
+            {
+                return $this->mailpit;
+            }
+
             public function setClient(ClientInterface $mailpit): void
             {
                 $this->mailpit = $mailpit;
@@ -776,61 +924,63 @@ JSON;
             {
                 return $this->openedAttachment;
             }
+
+            protected function createHttpClient(): ClientInterface
+            {
+                return $this->suppliedClient ?? parent::createHttpClient();
+            }
+
+            protected function debugSection(string $title, mixed $msg): void
+            {
+                $this->debugMessages[] = $msg;
+            }
         };
-        $this->mailpit->_initialize();
+        $mailpit->suppliedClient = $client;
+        $mailpit->_initialize();
+
+        return $mailpit;
     }
 
-    protected function buildClient(): MockObject&ClientInterface
+    /**
+     * @param string $method Expected HTTP method
+     * @param string $path Expected API path
+     *
+     * @return Callback Constraint matching the request
+     */
+    private static function isRequest(string $method, string $path): Callback
     {
-        /** @var MockObject&ResponseInterface $allMessagesResponse */
-        $allMessagesResponse = $this->getMockBuilder(ResponseInterface::class)
-            ->disableOriginalConstructor()
-            ->getMock();
-        $allMessagesResponse
-            ->method('getBody')
-            ->willReturn((new StreamFactory())->createStream(self::$allMessagesJson));
+        return self::callback(static function (RequestInterface $request) use ($method, $path): bool {
+            return $request->getMethod() === $method && (string)$request->getUri() === self::URL . ':' . self::PORT . $path;
+        });
+    }
 
-        /** @var MockObject&ResponseInterface $singleMessageResponse */
-        $singleMessageResponse = $this->getMockBuilder(ResponseInterface::class)
-            ->disableOriginalConstructor()
-            ->getMock();
-        $singleMessageResponse
-            ->method('getBody')
-            ->willReturn((new StreamFactory())->createStream(self::$singleMessageJson));
+    /**
+     * @param string $body Response body
+     * @param int $status Status code
+     *
+     * @return ResponseInterface Response
+     */
+    private static function response(string $body, int $status = 200): ResponseInterface
+    {
+        return Psr17FactoryDiscovery::findResponseFactory()
+            ->createResponse($status)
+            ->withBody(Psr17FactoryDiscovery::findStreamFactory()->createStream($body));
+    }
 
-        /** @var MockObject&ResponseInterface $singleHeaderResponse */
-        $singleHeaderResponse = $this->getMockBuilder(ResponseInterface::class)
-            ->disableOriginalConstructor()
-            ->getMock();
-        $singleHeaderResponse
-            ->method('getBody')
-            ->willReturn((new StreamFactory())->createStream(self::$singleHeaderJson));
-
-        $attachmentResponse = $this->createMock(ResponseInterface::class);
-        $attachmentResponse
-            ->method('getBody')
-            ->willReturn((new StreamFactory())->createStream("\x00content\r\n"));
-
-        /** @var MockObject&ClientInterface $client */
-        $client = $this->getMockBuilder(Client::class)
-            ->disableOriginalConstructor()
-            ->getMock();
-        $client
-            ->method('request')
-            ->willReturnCallback(
-                function (string $method, string $url) use ($allMessagesResponse, $singleMessageResponse, $singleHeaderResponse, $attachmentResponse): ResponseInterface {
-                    switch ($url) {
-                        case '/api/v1/messages?limit=1000000':
-                            return $allMessagesResponse;
-                        case '/api/v1/message/fc5666d2-b7f2-4c53-a213-75029127887a':
-                            return $singleMessageResponse;
-                        case '/api/v1/message/fc5666d2-b7f2-4c53-a213-75029127887a/headers':
-                            return $singleHeaderResponse;
-                        case '/api/v1/message/fc5666d2-b7f2-4c53-a213-75029127887a/part/2':
-                            return $attachmentResponse;
-                    }
+    private function buildClient(): ClientInterface
+    {
+        $message = '/api/v1/message/fc5666d2-b7f2-4c53-a213-75029127887a';
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')
+            ->willReturnCallback(static fn (RequestInterface $request): ResponseInterface => self::response(
+                match ($request->getRequestTarget()) {
+                    '/api/v1/messages?limit=1000000' => self::$allMessagesJson,
+                    $message => self::$singleMessageJson,
+                    $message . '/headers' => self::$singleHeaderJson,
+                    $message . '/part/2' => "\x00content\r\n",
                 }
-            );
+            ));
+
         return $client;
     }
 }
