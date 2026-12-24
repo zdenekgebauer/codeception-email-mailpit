@@ -1,5 +1,5 @@
 {
-    "name": "koehnlein/codeception-email-mailpit",
+    "name": "zdenekgebauer/codeception-email-mailpit",
     "description": "Provides test helpers for Codeception when testing email functionality with Mailpit",
     "license": "MIT",
     "authors": [
@@ -28,6 +28,9 @@
         "psr/http-client": "^1.0",
         "psr/http-client-implementation": "*",
         "psr/http-factory": "^1.0"
+    },
+    "conflict": {
+        "koehnlein/codeception-email-mailpit": "*"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.0",
